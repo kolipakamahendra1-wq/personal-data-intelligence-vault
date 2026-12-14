@@ -1,0 +1,44 @@
+services:
+  db:
+    restart: unless-stopped
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: vault
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: vault
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vault -d vault"]
+      interval: 3s
+      retries: 20
+
+  backend:
+    restart: unless-stopped
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://vault:${POSTGRES_PASSWORD}@db:5432/vault
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      FERNET_KEY: ${FERNET_KEY:?set in .env}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3100,http://127.0.0.1:3100}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      RERANK: ${RERANK:-false}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: [files:/data/files]
+    depends_on:
+      db: {condition: service_healthy}
+    # Not published to the host: only the frontend proxy can reach it.
+
+  frontend:
+    restart: unless-stopped
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports: ["127.0.0.1:${FRONTEND_PORT:-3100}:3000"]
+    depends_on: [backend]
+
+volumes:
+  dbdata:
+  files:
